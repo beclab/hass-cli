@@ -118,6 +118,9 @@ func mockHAWith(t *testing.T, components []string) *httptest.Server {
 				{"entity_id": "automation.demo", "state": "on", "attributes": map[string]any{"id": "a1", "current": 1}},
 				{"entity_id": "script.color_cycle", "state": "on", "attributes": map[string]any{"friendly_name": "Colour cycle", "current": 1}},
 				{"entity_id": "script.idle", "state": "off", "attributes": map[string]any{"friendly_name": "Idle"}},
+				{"entity_id": "sensor.kettle_signal", "state": "-60", "attributes": map[string]any{"friendly_name": "Kettle signal", "unit_of_measurement": "dBm"}},
+				{"entity_id": "sensor.kettle_power", "state": "0.0", "attributes": map[string]any{"friendly_name": "Kettle power", "unit_of_measurement": "W"}},
+				{"entity_id": "sensor.sun_next_dawn", "state": "2026-12-09T06:56:42+00:00", "attributes": map[string]any{"friendly_name": "Sun next dawn"}},
 			})
 		case strings.HasPrefix(r.URL.Path, "/api/states/"):
 			id := strings.TrimPrefix(r.URL.Path, "/api/states/")
@@ -192,7 +195,23 @@ func mockHAWith(t *testing.T, components []string) *httptest.Server {
 			case "get_config":
 				result = map[string]any{"version": "test"}
 			case "config/area_registry/list":
-				result = []map[string]any{{"area_id": "kitchen", "name": "Kitchen"}}
+				result = []map[string]any{{"area_id": "kitchen", "name": "Kitchen"}, {"area_id": "living_room", "name": "客厅"}, {"area_id": "bedroom", "name": "Bedroom"}}
+			case "config/device_registry/list":
+				result = []map[string]any{
+					{"id": "d_ceiling", "name": "Ceiling", "area_id": "kitchen", "entry_type": nil},
+					{"id": "d_kettle", "name": "Kettle", "area_id": nil, "entry_type": nil},
+					{"id": "d_sun", "name": "Sun", "area_id": nil, "entry_type": "service"},
+				}
+			case "config/entity_registry/list":
+				result = []map[string]any{
+					{"entity_id": "light.kitchen", "device_id": "d_ceiling", "area_id": nil},
+					{"entity_id": "light.living_room", "device_id": nil, "area_id": "living_room"},
+					{"entity_id": "switch.kitchen_kettle", "device_id": "d_kettle", "area_id": nil},
+					{"entity_id": "sensor.kettle_power", "device_id": "d_kettle", "area_id": nil},
+					{"entity_id": "sensor.kettle_signal", "device_id": "d_kettle", "area_id": nil, "entity_category": "diagnostic"},
+					{"entity_id": "sensor.sun_next_dawn", "device_id": "d_sun", "area_id": nil, "entity_category": "diagnostic"},
+					{"entity_id": "script.idle", "device_id": nil, "area_id": nil},
+				}
 			case "input_boolean/list":
 				result = []map[string]any{{"id": "guest_mode", "name": "Guest Mode"}}
 			case "input_boolean/create":
@@ -461,6 +480,50 @@ func TestStateFilters(t *testing.T) {
 	// The table of a changed call is the compact one, not the whole state object.
 	if out := run(t, "service", "call", "light.turn_on", "--arguments", "entity_id=light.kitchen"); strings.Contains(out, "brightness") {
 		t.Errorf("service call table shows attributes: %s", out)
+	}
+}
+
+// TestStateAreas pins how state areas groups the house: an entity takes its device's
+// area unless it has its own, empty areas still answer, devices with no area come
+// last, and what a person would not call a device stays out unless --all.
+func TestStateAreas(t *testing.T) {
+	srv := mockHA(t)
+	t.Setenv("HASS_SERVER", srv.URL)
+	t.Setenv("HASS_TOKEN", "test-token")
+	rows := func(args ...string) string {
+		var got []map[string]any
+		if err := json.Unmarshal([]byte(run(t, append([]string{"-o", "json", "state", "areas"}, args...)...)), &got); err != nil {
+			t.Fatal(err)
+		}
+		out := []string{}
+		for _, r := range got {
+			out = append(out, r["area"].(string)+":"+r["entity_id"].(string))
+		}
+		return strings.Join(out, ",")
+	}
+	cases := []struct {
+		args []string
+		want string
+	}{
+		{nil, "Kitchen:light.kitchen,客厅:light.living_room,Bedroom:,(no area):sensor.kettle_power,(no area):switch.kitchen_kettle"},
+		{[]string{"--domain", "light"}, "Kitchen:light.kitchen,客厅:light.living_room,Bedroom:"},
+		{[]string{"--area", "客厅,KITCHEN"}, "Kitchen:light.kitchen,客厅:light.living_room"},
+		{[]string{"--area", "bedroom"}, "Bedroom:"},
+	}
+	for _, tc := range cases {
+		if got := rows(tc.args...); got != tc.want {
+			t.Errorf("state areas %v = %q, want %q", tc.args, got, tc.want)
+		}
+	}
+	all := rows("--all")
+	for _, id := range []string{"sensor.kettle_signal", "sensor.sun_next_dawn", "script.idle", "sun.sun"} {
+		if !strings.Contains(all, id) {
+			t.Errorf("state areas --all leaves out %s: %s", id, all)
+		}
+	}
+	// The alias reaches the same command, and the table carries the unit column.
+	if out := run(t, "state", "rooms"); !strings.Contains(out, "AREA") || !strings.Contains(out, " W ") || strings.Contains(out, "dBm") {
+		t.Errorf("state rooms table: %s", out)
 	}
 }
 

@@ -84,34 +84,42 @@ func entityIDsIn(data map[string]any) []string {
 // exist. Home Assistant accepts a call on a missing entity and changes nothing,
 // which reads like success ("No entity changed state"), and rejects a malformed
 // one with no reason at all. "all" is Home Assistant's own every-entity target.
-func checkEntities(ctx context.Context, c *client.Client, ids []string) error {
+// checkEntities refuses an entity Home Assistant does not have, and answers the
+// attributes of the ones it read, so later checks need no second read.
+func checkEntities(ctx context.Context, c *client.Client, ids []string) (map[string]map[string]any, error) {
 	var check []string
 	for _, id := range ids {
 		if id == "all" {
 			continue
 		}
 		if !entityIDPattern.MatchString(id) {
-			return fmt.Errorf("%q is not an entity id (want domain.object_id, e.g. light.kitchen). Give each key its own --arguments, or pass lists and objects with --data '{...}'", id)
+			return nil, fmt.Errorf("%q is not an entity id (want domain.object_id, e.g. light.kitchen). Give each key its own --arguments, or pass lists and objects with --data '{...}'", id)
 		}
 		check = append(check, id)
 	}
 	if len(check) == 0 {
-		return nil
+		return nil, nil
 	}
 	raw, err := c.States(ctx)
 	if err != nil {
-		return nil // the call itself will report a connection problem
+		return nil, nil // the call itself will report a connection problem
 	}
 	var states []struct {
 		EntityID   string         `json:"entity_id"`
 		Attributes map[string]any `json:"attributes"`
 	}
 	if json.Unmarshal(raw, &states) != nil {
-		return nil
+		return nil, nil
 	}
 	known := make(map[string]bool, len(states))
+	attrs := make(map[string]map[string]any, len(check))
 	for _, st := range states {
 		known[st.EntityID] = true
+	}
+	for _, st := range states {
+		if containsString(check, st.EntityID) {
+			attrs[st.EntityID] = st.Attributes
+		}
 	}
 	for _, id := range check {
 		if known[id] {
@@ -123,9 +131,9 @@ func checkEntities(ctx context.Context, c *client.Client, ids []string) error {
 		} else {
 			msg += fmt.Sprintf("; list candidates with: hass-cli state list --domain %s", strings.SplitN(id, ".", 2)[0])
 		}
-		return errors.New(msg)
+		return nil, errors.New(msg)
 	}
-	return nil
+	return attrs, nil
 }
 
 // similarEntities ranks entities of the same domain by words shared with the
@@ -390,4 +398,81 @@ func callArgs(_ *cobra.Command, args []string) error {
 		}
 	}
 	return nil
+}
+
+// colourFields are light.turn_on's colour fields; any of them needs a colour mode.
+var colourFields = []string{"hs_color", "rgb_color", "rgbw_color", "rgbww_color", "xy_color", "color_name"}
+
+// colourModes are the supported_color_modes that take a colour.
+var colourModes = map[string]bool{"hs": true, "xy": true, "rgb": true, "rgbw": true, "rgbww": true}
+
+// checkLightFields refuses a light.turn_on field the light cannot take. Home Assistant
+// drops an effect a light does not list, or a colour on a white-only light, and answers
+// with no change, which read as "already in that state": asked to cycle an Aqara light
+// through colours, an agent sent effect colorloop to a light with no effects and told
+// the user it was already cycling (2026-12-09).
+// attrs are the targets' attributes as checkEntities read them; a target it did not read is not checked.
+func checkLightFields(attrs map[string]map[string]any, domain, service string, data map[string]any) error {
+	if domain != "light" || service != "turn_on" {
+		return nil
+	}
+	effect, wantsEffect := data["effect"].(string)
+	wantsColour := false
+	for _, key := range colourFields {
+		if _, ok := data[key]; ok {
+			wantsColour = true
+		}
+	}
+	if !wantsEffect && !wantsColour {
+		return nil
+	}
+	for _, id := range entityIDsIn(data) {
+		light, ok := attrs[id]
+		if !ok {
+			continue
+		}
+		if wantsEffect {
+			effects := stringsIn(light["effect_list"])
+			if !containsString(effects, effect) {
+				listed := "none"
+				if len(effects) > 0 {
+					listed = strings.Join(effects, ", ")
+				}
+				return fmt.Errorf("%s has no effect %q (its effects: %s), so nothing would change. A light that cycles colours or changes every few seconds is a script: see the ha-automation skill (workflow script save, then trigger)", id, effect, listed)
+			}
+		}
+		if wantsColour {
+			modes := stringsIn(light["supported_color_modes"])
+			takes := false
+			for _, m := range modes {
+				if colourModes[m] {
+					takes = true
+				}
+			}
+			if len(modes) > 0 && !takes {
+				return fmt.Errorf("%s takes no colour (supported_color_modes: %s), so nothing would change; use color_temp_kelvin or brightness_pct", id, strings.Join(modes, ", "))
+			}
+		}
+	}
+	return nil
+}
+
+func stringsIn(v any) []string {
+	items, _ := v.([]any)
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if s, ok := item.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func containsString(list []string, s string) bool {
+	for _, item := range list {
+		if item == s {
+			return true
+		}
+	}
+	return false
 }

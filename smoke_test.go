@@ -112,8 +112,8 @@ func mockHAWith(t *testing.T, components []string) *httptest.Server {
 			writeJSON(w, []map[string]any{
 				{"entity_id": "sun.sun", "state": "above_horizon"},
 				{"entity_id": "weather.home", "state": "sunny"},
-				{"entity_id": "light.kitchen", "state": "off", "attributes": map[string]any{"friendly_name": "Kitchen Ceiling"}},
-				{"entity_id": "light.living_room", "state": "on", "attributes": map[string]any{"friendly_name": "客厅灯"}},
+				{"entity_id": "light.kitchen", "state": "off", "attributes": map[string]any{"friendly_name": "Kitchen Ceiling", "supported_color_modes": []string{"color_temp", "xy"}, "effect_list": []string{"Rainbow"}}},
+				{"entity_id": "light.living_room", "state": "on", "attributes": map[string]any{"friendly_name": "客厅灯", "supported_color_modes": []string{"color_temp"}}},
 				{"entity_id": "switch.kitchen_kettle", "state": "off", "attributes": map[string]any{"friendly_name": "Kettle"}},
 				{"entity_id": "automation.demo", "state": "on", "attributes": map[string]any{"id": "a1", "current": 1}},
 				{"entity_id": "script.color_cycle", "state": "on", "attributes": map[string]any{"friendly_name": "Colour cycle", "current": 1}},
@@ -535,18 +535,21 @@ func TestServiceCallEntityChecks(t *testing.T) {
 	t.Setenv("HASS_TOKEN", "test-token")
 
 	cases := map[string][]string{
-		"did you mean light.kitchen (Kitchen Ceiling)":                   {"service", "call", "light.turn_on", "--arguments", "entity_id=light.kitchen_lamp"},
-		"is not an entity id":                                            {"service", "call", "light.turn_on", "--data", `{"entity_id":"Kitchen light"}`},
-		"light.turn_on needs a target: add --entity":                     {"service", "call", "light.turn_on"},
-		"service call takes the target and data as":                      {"service", "call", "light.turn_on", "--brightness", "40"},
-		"hass-cli service call light.turn_off":                           {"light.turn_off", "light.kitchen"},
-		"did you mean state":                                             {"stat", "list"},
-		`light.turn_on has no field "color_temp"; use color_temp_kelvin`: {"service", "call", "light.turn_on", "--entity", "light.kitchen", "--arguments", "color_temp=6500"},
-		"e.g. --arguments color_temp_kelvin=2500":                        {"service", "call", "light.turn_on", "--data", `{"entity_id":"light.kitchen","color_temp":400}`},
-		`light.turn_on has no field "colour"; use color_name`:            {"service", "call", "light.turn_on", "--entity", "light.kitchen", "--arguments", "colour=white"},
-		"is data, not an entity: pass it as --arguments color_temp=6500": {"service", "call", "light.turn_on", "light.kitchen", "color_temp=6500"},
-		`unexpected argument "kitchen"`:                                  {"service", "call", "light.turn_on", "kitchen"},
-		"entity light.kitchen_lamp not found":                            {"service", "call", "light.turn_on", "light.kitchen_lamp"},
+		"did you mean light.kitchen (Kitchen Ceiling)":                          {"service", "call", "light.turn_on", "--arguments", "entity_id=light.kitchen_lamp"},
+		"is not an entity id":                                                   {"service", "call", "light.turn_on", "--data", `{"entity_id":"Kitchen light"}`},
+		"light.turn_on needs a target: add --entity":                            {"service", "call", "light.turn_on"},
+		"service call takes the target and data as":                             {"service", "call", "light.turn_on", "--brightness", "40"},
+		"hass-cli service call light.turn_off":                                  {"light.turn_off", "light.kitchen"},
+		"did you mean state":                                                    {"stat", "list"},
+		`light.turn_on has no field "color_temp"; use color_temp_kelvin`:        {"service", "call", "light.turn_on", "--entity", "light.kitchen", "--arguments", "color_temp=6500"},
+		"e.g. --arguments color_temp_kelvin=2500":                               {"service", "call", "light.turn_on", "--data", `{"entity_id":"light.kitchen","color_temp":400}`},
+		`light.turn_on has no field "colour"; use color_name`:                   {"service", "call", "light.turn_on", "--entity", "light.kitchen", "--arguments", "colour=white"},
+		"is data, not an entity: pass it as --arguments color_temp=6500":        {"service", "call", "light.turn_on", "light.kitchen", "color_temp=6500"},
+		`unexpected argument "kitchen"`:                                         {"service", "call", "light.turn_on", "kitchen"},
+		"entity light.kitchen_lamp not found":                                   {"service", "call", "light.turn_on", "light.kitchen_lamp"},
+		`light.living_room has no effect "colorloop" (its effects: none)`:       {"service", "call", "light.turn_on", "--data", `{"entity_id":"light.living_room","effect":"colorloop"}`},
+		"is a script: see the ha-automation skill":                              {"service", "call", "light.turn_on", "--data", `{"entity_id":"light.kitchen","effect":"colorloop"}`},
+		"light.living_room takes no colour (supported_color_modes: color_temp)": {"service", "call", "light.turn_on", "--data", `{"entity_id":"light.living_room","color_name":"red"}`},
 	}
 	for want, args := range cases {
 		t.Run(want, func(t *testing.T) {

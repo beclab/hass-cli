@@ -10,7 +10,7 @@ Read when two skills seem to own a request. Back to [the front door](../SKILL.md
 | Playing, volume, sources, speakers grouped together | [`ha-media`](../../ha-media/SKILL.md) |
 | A message or announcement to a phone or speaker | [`ha-notify`](../../ha-notify/SKILL.md) |
 | Sensors, numbers, selects, vacuums, alarm panels, to-do lists, calendars | [`ha-entities`](../../ha-entities/SKILL.md) |
-| What state something is in now, or was in earlier today | [`ha-states`](../../ha-states/SKILL.md) |
+| What state something is in now, or was in earlier today; what is in each room | [`ha-states`](../../ha-states/SKILL.md) |
 | Any other service, or what fields a service takes | [`ha-services`](../../ha-services/SKILL.md) |
 | Who is home, zones, device trackers | [`ha-presence`](../../ha-presence/SKILL.md) |
 | Scripts, automations and scenes: run, stop, loop, schedule, edit | [`ha-automation`](../../ha-automation/SKILL.md) |

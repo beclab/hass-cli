@@ -45,6 +45,7 @@ func newStateCmd(f *cmdutil.Factory) *cobra.Command {
 	listCmd.Flags().StringSliceVar(&domains, "domain", nil, "Only entities in these domains, e.g. light,switch (repeatable)")
 	listCmd.Flags().StringVar(&search, "search", "", "Only entities whose entity_id or friendly name contains every word of this text (case-insensitive)")
 	cmd.AddCommand(listCmd)
+	cmd.AddCommand(newStateAreasCmd(f))
 
 	cmd.AddCommand(&cobra.Command{
 		Use:   "get <entity_id>",

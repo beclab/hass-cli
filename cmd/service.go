@@ -89,7 +89,11 @@ func newServiceCmd(f *cmdutil.Factory) *cobra.Command {
 				return err
 			}
 			defer c.Close()
-			if err := checkEntities(cmd.Context(), c, entityIDsIn(data)); err != nil {
+			attrs, err := checkEntities(cmd.Context(), c, entityIDsIn(data))
+			if err != nil {
+				return err
+			}
+			if err := checkLightFields(attrs, domain, service, data); err != nil {
 				return err
 			}
 			withResponse, err := checkService(cmd.Context(), c, domain, service, data, wantResponse)

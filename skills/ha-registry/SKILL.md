@@ -19,7 +19,8 @@ How the house is organised: floors hold areas (rooms), areas hold devices, devic
 | The user wants | Read | Ends at |
 |---|---|---|
 | The id of a room, floor or label for a service call | this file | `registry area list` (or `floor`, `label`) |
-| "Which room is it in", "what is in the kitchen" | this file | one `template` with `area_name` or `area_entities` |
+| "Which room is it in" | this file | one `template` with `area_name` |
+| "What is in the kitchen", every room's devices and state | this file | `state areas [--area <name>]` |
 | Move a device to another room | this file | `registry device update <id> --data '{"area_id":...}'` |
 | Rename or hide an entity, give it a voice alias | this file | `registry entity update <entity_id> --data '{...}'` |
 | Add a room or floor, tag things with a label | this file | `registry area create`, then `update` on each device |
@@ -41,7 +42,7 @@ How the house is organised: floors hold areas (rooms), areas hold devices, devic
 
 ## Rooms
 
-An entity is in its device's area unless it has its own `area_id`; a set `area_id` on the entity overrides the device. To move a whole device, update the device, not each entity. Templates resolve this inheritance for you:
+An entity is in its device's area unless it has its own `area_id`; a set `area_id` on the entity overrides the device. To move a whole device, update the device, not each entity. `hass-cli state areas` lists every room's devices with this resolved ([`ha-states`](../ha-states/SKILL.md)); templates answer for one entity or area:
 
 ```bash
 hass-cli template "{{ area_name('light.desk_lamp') }}"

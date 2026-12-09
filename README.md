@@ -106,6 +106,7 @@ Commands that take a whole document (`workflow save`, `lovelace config save`,
 hass-cli ping                              # connectivity + auth check
 hass-cli config get                        # instance configuration
 hass-cli state list                        # all entity states
+hass-cli state areas                       # devices room by room, with state
 hass-cli state get sun.sun
 hass-cli state set sensor.foo --state 42 --attributes '{"unit_of_measurement":"C"}'
 hass-cli service list
